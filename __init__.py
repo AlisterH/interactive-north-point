@@ -67,6 +67,8 @@ class SvgCompassDial(QWidget):
         self.iface = iface
         self._maptips_were_enabled = False
         self.hovered = False
+        self.drag_cancelled = False
+        self.drag_button = None
 
         # Pre-compile the SVG bytes once; QSvgRenderer reuses them on every
         # paintEvent without re-parsing.
@@ -171,9 +173,18 @@ class SvgCompassDial(QWidget):
         if event.button() == QtRightButton:
             self.setValue(0.0)
             event.accept()
+            if self.drag_button == QtLeftButton:
+                self.drag_cancelled = True
+                self.press_angle = None
+                self.press_value = None
+                self.deltaChanged.emit(0.0)
+            return
 
         if event.button() == QtLeftButton:
             self.setCursor(CLOSED_HAND)  # grabbing
+            self.drag_button = QtLeftButton
+            self.drag_cancelled = False
+            self.grabMouse()
             pos = event.pos()
             cx = self.width() / 2
             cy = self.height() / 2
@@ -185,22 +196,29 @@ class SvgCompassDial(QWidget):
             # ✅ store current rotation (updates when we rotate)
             self.press_value = self.value
             event.accept()
+            return
 
-        else:
-            event.ignore()
+        event.ignore()
 
     def mouseMoveEvent(self, event):
-        if event.buttons() & QtLeftButton:
+        if self.drag_button == QtLeftButton and not self.drag_cancelled and event.buttons() & QtLeftButton:
             self._set_value_from_pos(event.pos(), event.modifiers())
             event.accept()
         else:
             event.ignore()
 
     def mouseReleaseEvent(self, event):
-        if event.button() in (QtLeftButton, QtRightButton):
+        if event.button() == QtRightButton:
+            event.ignore()
+            return
+
+        if event.button() == QtLeftButton:
             self.setCursor(self.rotate_cursor)  # back to hover state
             self.press_angle = None
             self.press_value = None
+            self.drag_cancelled = False
+            self.drag_button = None
+            self.releaseMouse()
             self.canvas.refresh() # actually re-render rather than just rotating the already rendered map
             self.interactionEnded.emit() # clear status bar message
             event.accept()
